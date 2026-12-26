@@ -5,9 +5,12 @@ import { catalogApi } from "../api/catalog";
 import { circulationApi } from "../api/circulation";
 import { ApiError } from "../api/client";
 import { reservationsApi } from "../api/reservations";
-import type { CopyCondition, CopyStatus } from "../api/types";
+import type { BookCopy, CopyCondition, CopyStatus } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
+import { ConfirmDialog } from "../components/ConfirmDialog";
+import { EmptyState, ErrorState, LoadingState, StatusNotice } from "../components/PageState";
 import { StatusBadge } from "../components/StatusBadge";
+import { formatDueDate, formatHoldDeadline } from "../utils/dates";
 
 const CONDITIONS: CopyCondition[] = ["new", "good", "fair", "poor", "damaged"];
 const EDITABLE_STATUSES: CopyStatus[] = ["available", "lost", "damaged"];
@@ -18,6 +21,7 @@ export function BookDetailPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const isStaff = user?.role === "librarian" || user?.role === "admin";
+  const isMember = user?.role === "member";
 
   const [barcode, setBarcode] = useState("");
   const [condition, setCondition] = useState<CopyCondition>("good");
@@ -25,16 +29,51 @@ export function BookDetailPage() {
   const [notes, setNotes] = useState("");
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [borrowFeedback, setBorrowFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const [deletingCopy, setDeletingCopy] = useState<BookCopy | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const { data: book, isLoading, isError, refetch } = useQuery({
+    queryKey: ["book", bookId],
+    queryFn: () => catalogApi.getBook(bookId),
+    enabled: Number.isFinite(bookId) && bookId > 0,
+  });
 
   const { data: myBookReservations } = useQuery({
     queryKey: ["my-book-reservations", bookId],
     queryFn: () => reservationsApi.list({ book: bookId, page_size: 20 }),
-    enabled: !isStaff && Boolean(user) && Number.isFinite(bookId) && bookId > 0,
+    enabled: isMember && Number.isFinite(bookId) && bookId > 0,
+  });
+
+  const { data: myBookLoans } = useQuery({
+    queryKey: ["my-book-loans", bookId],
+    queryFn: () => circulationApi.listLoans({ book: bookId, page_size: 10 }),
+    enabled: isMember && Number.isFinite(bookId) && bookId > 0,
+  });
+
+  const { data: borrowingStatus } = useQuery({
+    queryKey: ["borrowing-status"],
+    queryFn: () => circulationApi.myBorrowingStatus(),
+    enabled: isMember,
+  });
+
+  const { data: copies = [] } = useQuery({
+    queryKey: ["book-copies", bookId],
+    queryFn: () => catalogApi.listBookCopies(bookId),
+    enabled: isStaff && Number.isFinite(bookId) && bookId > 0,
   });
 
   const activeMemberReservation = (myBookReservations?.results ?? []).find(
     (r) => r.status === "ready" || r.status === "waiting",
   );
+  const activeMemberLoan = (myBookLoans?.results ?? []).find(
+    (l) => l.status === "active" || l.status === "requested",
+  );
+
+  const invalidateBook = () => {
+    queryClient.invalidateQueries({ queryKey: ["book", bookId] });
+    queryClient.invalidateQueries({ queryKey: ["book-copies", bookId] });
+    queryClient.invalidateQueries({ queryKey: ["books"] });
+  };
 
   const reserveMutation = useMutation({
     mutationFn: () => reservationsApi.create(bookId),
@@ -60,8 +99,9 @@ export function BookDetailPage() {
     onSuccess: () => {
       setBorrowFeedback({
         type: "success",
-        text: "Loan request submitted! A librarian will issue a physical copy when you pick it up.",
+        text: "Loan request submitted. Pick it up at the desk once a librarian issues a copy.",
       });
+      queryClient.invalidateQueries({ queryKey: ["my-book-loans", bookId] });
       queryClient.invalidateQueries({ queryKey: ["my-loans"] });
       queryClient.invalidateQueries({ queryKey: ["borrowing-status"] });
     },
@@ -72,24 +112,6 @@ export function BookDetailPage() {
       });
     },
   });
-
-  const { data: book, isLoading, isError } = useQuery({
-    queryKey: ["book", bookId],
-    queryFn: () => catalogApi.getBook(bookId),
-    enabled: Number.isFinite(bookId) && bookId > 0,
-  });
-
-  const { data: copies = [] } = useQuery({
-    queryKey: ["book-copies", bookId],
-    queryFn: () => catalogApi.listBookCopies(bookId),
-    enabled: isStaff && Number.isFinite(bookId) && bookId > 0,
-  });
-
-  const invalidateBook = () => {
-    queryClient.invalidateQueries({ queryKey: ["book", bookId] });
-    queryClient.invalidateQueries({ queryKey: ["book-copies", bookId] });
-    queryClient.invalidateQueries({ queryKey: ["books"] });
-  };
 
   const addCopyMutation = useMutation({
     mutationFn: () =>
@@ -134,14 +156,14 @@ export function BookDetailPage() {
   const deleteCopyMutation = useMutation({
     mutationFn: (copyId: number) => catalogApi.deleteCopy(copyId),
     onSuccess: () => {
-      setFeedback({ type: "success", text: "Copy deleted." });
+      const removedBarcode = deletingCopy?.barcode ?? "copy";
+      setDeletingCopy(null);
+      setDeleteError(null);
+      setFeedback({ type: "success", text: `Deleted copy ${removedBarcode}.` });
       invalidateBook();
     },
     onError: (err) => {
-      setFeedback({
-        type: "error",
-        text: err instanceof ApiError ? err.message : "Could not delete copy.",
-      });
+      setDeleteError(err instanceof ApiError ? err.message : "Could not delete copy.");
     },
   });
 
@@ -152,14 +174,14 @@ export function BookDetailPage() {
   };
 
   if (isLoading) {
-    return <div className="card">Loading book details…</div>;
+    return <LoadingState message="Loading book details…" />;
   }
 
   if (isError || !book) {
     return (
       <div>
-        <Link to="/catalog" className="breadcrumb">← Back to Catalog</Link>
-        <div className="alert alert-error" role="alert">Book not found.</div>
+        <Link to="/catalog" className="breadcrumb">← Back to catalog</Link>
+        <ErrorState message="Book not found or could not be loaded." onRetry={() => refetch()} />
       </div>
     );
   }
@@ -167,9 +189,131 @@ export function BookDetailPage() {
   const tone = book.category.id % 6;
   const authorList = book.authors.map((a) => a.name).join(", ") || "Unknown author";
 
+  const renderPrimaryMemberAction = () => {
+    if (activeMemberLoan?.status === "active") {
+      return (
+        <div className="detail-primary-action" role="status">
+          <strong>You currently have this book borrowed.</strong>
+          <span className={activeMemberLoan.is_overdue ? "overdue-line" : "field-hint"}>
+            {formatDueDate(activeMemberLoan.due_date)}
+          </span>
+          <Link to="/my-loans" className="btn btn-secondary btn-sm">
+            View in My loans
+          </Link>
+        </div>
+      );
+    }
+
+    if (activeMemberLoan?.status === "requested") {
+      return (
+        <div className="detail-primary-action" role="status">
+          <strong>You already have a pending pickup request for this book.</strong>
+          <span className="field-hint">Wait for a librarian to issue a copy at the desk.</span>
+          <Link to="/my-loans" className="btn btn-secondary btn-sm">
+            View in My loans
+          </Link>
+        </div>
+      );
+    }
+
+    if (activeMemberReservation?.status === "waiting") {
+      return (
+        <div className="detail-primary-action" role="status">
+          <strong>You are #{activeMemberReservation.queue_position ?? 1} in the reservation queue.</strong>
+          <span className="field-hint">We will hold the next returned copy for 48 hours once it is your turn.</span>
+          <Link to="/my-reservations" className="btn btn-secondary btn-sm">
+            View reservations
+          </Link>
+        </div>
+      );
+    }
+
+    if (borrowingStatus?.is_blocked_overdue) {
+      return (
+        <div className="detail-primary-action detail-primary-action-blocked" role="alert">
+          <strong>Borrowing and reservations are blocked.</strong>
+          <span>Return your overdue {borrowingStatus.overdue_loans_count === 1 ? "book" : "books"} first.</span>
+          <Link to="/my-loans" className="btn btn-secondary btn-sm">
+            Go to My loans
+          </Link>
+        </div>
+      );
+    }
+
+    if (borrowingStatus?.is_blocked_fines) {
+      return (
+        <div className="detail-primary-action detail-primary-action-blocked" role="alert">
+          <strong>Borrowing and reservations are blocked.</strong>
+          <span>
+            Unpaid fines (${borrowingStatus.unpaid_fines_total}) exceed the ${borrowingStatus.fine_block_limit} limit.
+          </span>
+          <Link to="/my-fines" className="btn btn-secondary btn-sm">
+            Go to My fines
+          </Link>
+        </div>
+      );
+    }
+
+    const canBorrowNow = book.is_available || activeMemberReservation?.status === "ready";
+
+    if (canBorrowNow && borrowingStatus?.is_limit_reached) {
+      return (
+        <div className="detail-primary-action detail-primary-action-blocked" role="alert">
+          <strong>Loan limit reached ({borrowingStatus.active_loans_count + borrowingStatus.requested_loans_count} of {borrowingStatus.max_active_loans}).</strong>
+          <span>Return a book or cancel a pending request before borrowing another.</span>
+          <Link to="/my-loans" className="btn btn-secondary btn-sm">
+            Go to My loans
+          </Link>
+        </div>
+      );
+    }
+
+    if (canBorrowNow) {
+      return (
+        <div className="detail-primary-action">
+          {activeMemberReservation?.status === "ready" && (
+            <span className="field-hint">
+              A copy is held for you until {formatHoldDeadline(activeMemberReservation.hold_expires_at)}.
+            </span>
+          )}
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={requestLoanMutation.isPending}
+            onClick={() => {
+              setBorrowFeedback(null);
+              requestLoanMutation.mutate();
+            }}
+          >
+            {requestLoanMutation.isPending ? "Requesting…" : "Request to borrow"}
+          </button>
+        </div>
+      );
+    }
+
+    return (
+      <div className="detail-primary-action">
+        <span className="field-hint">
+          No copies are free right now ({book.waiting_count} waiting). Join the queue to hold the next returned copy.
+        </span>
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={reserveMutation.isPending}
+          onClick={() => {
+            setBorrowFeedback(null);
+            reserveMutation.mutate();
+          }}
+        >
+          {reserveMutation.isPending ? "Joining…" : "Join reservation queue"}
+        </button>
+      </div>
+    );
+  };
+
   return (
     <div>
-      <Link to="/catalog" className="breadcrumb">← Back to Catalog</Link>
+      <Link to="/catalog" className="breadcrumb">← Back to catalog</Link>
 
       <div className="card detail-hero">
         <div className={`detail-cover cover-tone-${tone}`}>
@@ -184,10 +328,19 @@ export function BookDetailPage() {
               <h1>{book.title}</h1>
               <p className="page-subtitle">By {authorList}</p>
             </div>
-            <StatusBadge value={book.is_available ? "available" : "borrowed"} />
+            <StatusBadge value={book.is_available ? "available" : "unavailable"} />
           </div>
 
-          <dl className="detail-list">
+          <div className="book-meta">
+            {book.available_copies} of {book.total_copies} available · {book.on_hold_copies} on hold · {book.borrowed_copies} borrowed · {book.waiting_count} waiting
+          </div>
+
+          {isMember && renderPrimaryMemberAction()}
+          {borrowFeedback && (
+            <StatusNotice type={borrowFeedback.type} text={borrowFeedback.text} onDismiss={() => setBorrowFeedback(null)} />
+          )}
+
+          <dl className="detail-list section-gap">
             <div className="detail-row">
               <dt className="detail-key">Category</dt>
               <dd className="detail-value">{book.category.name}</dd>
@@ -210,82 +363,6 @@ export function BookDetailPage() {
         </div>
       </div>
 
-      <div className="stats-grid">
-        <div className="stat-card">
-          <div className="stat-label">Total Copies</div>
-          <div className="stat-value">{book.total_copies}</div>
-        </div>
-        <div className="stat-card">
-          <div className="stat-label">Available</div>
-          <div className="stat-value">{book.available_copies}</div>
-        </div>
-        <div className="stat-card">
-          <div className="stat-label">On Hold</div>
-          <div className="stat-value">{book.on_hold_copies}</div>
-        </div>
-        <div className="stat-card">
-          <div className="stat-label">Borrowed</div>
-          <div className="stat-value">{book.borrowed_copies}</div>
-        </div>
-        <div className="stat-card">
-          <div className="stat-label">Waitlist</div>
-          <div className="stat-value">{book.waiting_count}</div>
-        </div>
-      </div>
-
-      {!isStaff && (
-        <div className="card section-gap">
-          <div className="section-header">
-            <div>
-              <h2>{book.is_available || activeMemberReservation?.status === "ready" ? "Borrow This Book" : "Reserve This Book"}</h2>
-              <p className="page-subtitle">
-                {activeMemberReservation?.status === "ready"
-                  ? "A copy is currently on hold for you! Submit a pickup request before your hold expires."
-                  : activeMemberReservation?.status === "waiting"
-                    ? `You are #${activeMemberReservation.queue_position ?? 1} in the reservation queue.`
-                    : book.is_available
-                      ? "Request a copy and pick it up at the desk once issued by a librarian."
-                      : "All copies are currently unavailable. Join the FIFO waitlist to hold the next returned copy for 48 hours."}
-              </p>
-            </div>
-            {book.is_available || activeMemberReservation?.status === "ready" ? (
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={requestLoanMutation.isPending}
-                onClick={() => {
-                  setBorrowFeedback(null);
-                  requestLoanMutation.mutate();
-                }}
-              >
-                {requestLoanMutation.isPending ? "Requesting…" : "Request to Borrow"}
-              </button>
-            ) : activeMemberReservation?.status === "waiting" ? (
-              <Link to="/my-reservations" className="btn btn-secondary">
-                View My Reservations
-              </Link>
-            ) : (
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={reserveMutation.isPending}
-                onClick={() => {
-                  setBorrowFeedback(null);
-                  reserveMutation.mutate();
-                }}
-              >
-                {reserveMutation.isPending ? "Joining…" : "Join Reservation Queue"}
-              </button>
-            )}
-          </div>
-          {borrowFeedback && (
-            <div className={`alert alert-${borrowFeedback.type}`} role="alert">
-              {borrowFeedback.text}
-            </div>
-          )}
-        </div>
-      )}
-
       {isStaff && (
         <div className="card section-gap">
           <div className="section-header">
@@ -293,9 +370,7 @@ export function BookDetailPage() {
           </div>
 
           {feedback && (
-            <div className={`alert alert-${feedback.type}`} role="alert">
-              {feedback.text}
-            </div>
+            <StatusNotice type={feedback.type} text={feedback.text} onDismiss={() => setFeedback(null)} />
           )}
 
           <form className="filter-bar" onSubmit={handleAddCopy}>
@@ -303,7 +378,7 @@ export function BookDetailPage() {
               <label htmlFor="copy-barcode">Barcode (optional)</label>
               <input
                 id="copy-barcode"
-                className="input"
+                className="input mono"
                 placeholder="Auto-generated if blank"
                 value={barcode}
                 onChange={(e) => setBarcode(e.target.value)}
@@ -319,7 +394,9 @@ export function BookDetailPage() {
                 onChange={(e) => setCondition(e.target.value as CopyCondition)}
               >
                 {CONDITIONS.map((c) => (
-                  <option key={c} value={c}>{c}</option>
+                  <option key={c} value={c}>
+                    {c.charAt(0).toUpperCase() + c.slice(1)}
+                  </option>
                 ))}
               </select>
             </div>
@@ -333,7 +410,9 @@ export function BookDetailPage() {
                 onChange={(e) => setCopyStatus(e.target.value as CopyStatus)}
               >
                 {EDITABLE_STATUSES.map((s) => (
-                  <option key={s} value={s}>{s}</option>
+                  <option key={s} value={s}>
+                    {s.charAt(0).toUpperCase() + s.slice(1)}
+                  </option>
                 ))}
               </select>
             </div>
@@ -350,15 +429,18 @@ export function BookDetailPage() {
             </div>
 
             <button type="submit" className="btn btn-primary" disabled={addCopyMutation.isPending}>
-              Add Copy
+              {addCopyMutation.isPending ? "Adding…" : "Add copy"}
             </button>
           </form>
 
           {copies.length === 0 ? (
-            <div className="empty-state">No physical copies registered for this book yet.</div>
+            <EmptyState
+              title="No physical copies yet"
+              description="Add a copy above so members can borrow this book."
+            />
           ) : (
             <div className="table-wrap">
-              <table className="data-table">
+              <table className="data-table responsive-table">
                 <thead>
                   <tr>
                     <th>Barcode</th>
@@ -374,8 +456,8 @@ export function BookDetailPage() {
                     const workflowLocked = copy.status === "borrowed" || copy.status === "on_hold";
                     return (
                       <tr key={copy.id}>
-                        <td className="mono">{copy.barcode}</td>
-                        <td>
+                        <td data-label="Barcode" className="mono">{copy.barcode}</td>
+                        <td data-label="Condition">
                           <select
                             aria-label={`Condition for ${copy.barcode}`}
                             className="select"
@@ -388,11 +470,13 @@ export function BookDetailPage() {
                             }
                           >
                             {CONDITIONS.map((c) => (
-                              <option key={c} value={c}>{c}</option>
+                              <option key={c} value={c}>
+                                {c.charAt(0).toUpperCase() + c.slice(1)}
+                              </option>
                             ))}
                           </select>
                         </td>
-                        <td>
+                        <td data-label="Status">
                           {workflowLocked ? (
                             <StatusBadge value={copy.status} />
                           ) : (
@@ -408,19 +492,25 @@ export function BookDetailPage() {
                               }
                             >
                               {EDITABLE_STATUSES.map((s) => (
-                                <option key={s} value={s}>{s}</option>
+                                <option key={s} value={s}>
+                                  {s.charAt(0).toUpperCase() + s.slice(1)}
+                                </option>
                               ))}
                             </select>
                           )}
                         </td>
-                        <td><StatusBadge value={copy.acquisition_source} /></td>
-                        <td>{copy.notes || "—"}</td>
-                        <td>
+                        <td data-label="Source"><StatusBadge value={copy.acquisition_source} /></td>
+                        <td data-label="Notes">{copy.notes || "—"}</td>
+                        <td className="td-actions">
                           <button
                             type="button"
                             className="btn btn-danger btn-sm"
                             disabled={workflowLocked || deleteCopyMutation.isPending}
-                            onClick={() => deleteCopyMutation.mutate(copy.id)}
+                            title={workflowLocked ? `Cannot delete while ${copy.status.replace("_", " ")}` : undefined}
+                            onClick={() => {
+                              setDeleteError(null);
+                              setDeletingCopy(copy);
+                            }}
                           >
                             Delete
                           </button>
@@ -434,6 +524,27 @@ export function BookDetailPage() {
           )}
         </div>
       )}
+
+      <ConfirmDialog
+        open={deletingCopy !== null}
+        title={deletingCopy ? `Delete copy ${deletingCopy.barcode}?` : "Delete copy?"}
+        description={
+          deletingCopy
+            ? `This permanently removes copy ${deletingCopy.barcode} from "${book.title}". Copies with circulation history cannot be deleted.`
+            : ""
+        }
+        confirmLabel="Delete copy"
+        tone="danger"
+        isSubmitting={deleteCopyMutation.isPending}
+        error={deleteError}
+        onCancel={() => {
+          setDeletingCopy(null);
+          setDeleteError(null);
+        }}
+        onConfirm={() => {
+          if (deletingCopy) deleteCopyMutation.mutate(deletingCopy.id);
+        }}
+      />
     </div>
   );
 }

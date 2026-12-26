@@ -130,3 +130,36 @@ class TestReturnsAndFines:
         )
         c_lost.refresh_from_db()
         assert c_lost.status == CopyStatus.LOST
+
+    def test_return_with_preexisting_unpaid_overdue_fine_updates_without_500(self, member, librarian_client):
+        book = BookFactory()
+        copy = BookCopyFactory(book=book, status=CopyStatus.BORROWED)
+        loan = Loan.objects.create(
+            book=book,
+            copy=copy,
+            member=member,
+            status=LoanStatus.ACTIVE,
+            issued_at=timezone.now() - timedelta(days=20),
+            due_date=timezone.localdate() - timedelta(days=6),
+        )
+        Fine.objects.create(
+            loan=loan,
+            member=member,
+            days_overdue=5,
+            rate_per_day=Decimal("1.00"),
+            amount=Decimal("5.00"),
+            status=FineStatus.UNPAID,
+            notes="Pre-seeded fine",
+        )
+
+        resp = librarian_client.post(
+            reverse("v1:loan-return", args=[loan.id]),
+            {"condition": CopyCondition.GOOD},
+            format="json",
+        )
+        assert resp.status_code == status.HTTP_200_OK
+        assert Fine.objects.filter(loan=loan).count() == 1
+        assert resp.data["fine"]["days_overdue"] == 6
+        assert Decimal(resp.data["fine"]["amount"]) == Decimal("6.00")
+        copy.refresh_from_db()
+        assert copy.status == CopyStatus.AVAILABLE

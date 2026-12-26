@@ -17,6 +17,14 @@ class IsLibrarian(BasePermission):
         return bool(user and user.is_authenticated and user.role == "librarian")
 
 
+class IsAdmin(BasePermission):
+    message = "Only administrators can perform this action."
+
+    def has_permission(self, request, view) -> bool:
+        user = request.user
+        return bool(user and user.is_authenticated and user.role == "admin")
+
+
 class IsLibrarianOrAdmin(BasePermission):
     message = "Only librarians or administrators can perform this action."
 

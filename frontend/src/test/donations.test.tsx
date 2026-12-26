@@ -97,6 +97,7 @@ describe("Donations and dashboards UI flows", () => {
             pending_loan_requests: 4,
             active_loans: 10,
             overdue_loans: 2,
+            early_return_requests: 1,
             pending_donations: 3,
             approved_donations: 1,
             ready_holds: 2,

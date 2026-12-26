@@ -90,6 +90,10 @@ def get_librarian_dashboard() -> dict:
         "pending_loan_requests": Loan.objects.filter(status=LoanStatus.REQUESTED).count(),
         "active_loans": Loan.objects.filter(status=LoanStatus.ACTIVE).count(),
         "overdue_loans": Loan.objects.filter(status=LoanStatus.ACTIVE, due_date__lt=today).count(),
+        "early_return_requests": Loan.objects.filter(
+            status=LoanStatus.ACTIVE,
+            early_return_requested_at__isnull=False,
+        ).count(),
         "pending_donations": BookDonation.objects.filter(status=DonationStatus.PENDING).count(),
         "approved_donations": BookDonation.objects.filter(status=DonationStatus.APPROVED).count(),
         "ready_holds": Reservation.objects.filter(status=ReservationStatus.READY).count(),

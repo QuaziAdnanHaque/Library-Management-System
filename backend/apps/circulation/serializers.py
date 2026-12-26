@@ -80,6 +80,8 @@ class LoanSerializer(serializers.ModelSerializer):
             "received_by",
             "received_by_name",
             "return_condition",
+            "early_return_requested_at",
+            "early_return_note",
             "notes",
             "rejection_reason",
             "is_overdue",
@@ -124,6 +126,10 @@ class LoanIssueSerializer(serializers.Serializer):
 
 class LoanRejectSerializer(serializers.Serializer):
     reason = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class EarlyReturnRequestSerializer(serializers.Serializer):
+    note = serializers.CharField(required=False, allow_blank=True, default="")
 
 
 class LoanReturnSerializer(serializers.Serializer):

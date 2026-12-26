@@ -2,7 +2,7 @@ from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
-from apps.accounts.models import User
+from apps.accounts.models import LibrarianApplication, User
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -69,3 +69,54 @@ class LogoutSerializer(serializers.Serializer):
 
 class MessageResponseSerializer(serializers.Serializer):
     detail = serializers.CharField()
+
+
+class LibrarianApplicationSerializer(serializers.ModelSerializer):
+    full_name = serializers.SerializerMethodField()
+    reviewed_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = LibrarianApplication
+        fields = (
+            "id",
+            "email",
+            "first_name",
+            "last_name",
+            "full_name",
+            "phone",
+            "reason",
+            "status",
+            "review_notes",
+            "reviewed_by",
+            "reviewed_by_name",
+            "reviewed_at",
+            "created_user",
+            "created_at",
+        )
+        read_only_fields = fields
+
+    def get_full_name(self, obj: LibrarianApplication) -> str:
+        return obj.get_full_name()
+
+    def get_reviewed_by_name(self, obj: LibrarianApplication) -> str | None:
+        return obj.reviewed_by.get_full_name() if obj.reviewed_by else None
+
+
+class LibrarianApplicationCreateSerializer(serializers.Serializer):
+    email = serializers.EmailField(max_length=254)
+    password = serializers.CharField(write_only=True, min_length=8, style={"input_type": "password"})
+    first_name = serializers.CharField(max_length=100)
+    last_name = serializers.CharField(max_length=100)
+    phone = serializers.CharField(max_length=30, required=False, allow_blank=True, default="")
+    reason = serializers.CharField(required=False, allow_blank=True, default="")
+
+    def validate_email(self, value: str) -> str:
+        return value.strip().lower()
+
+    def validate_password(self, value: str) -> str:
+        validate_password(value)
+        return value
+
+
+class LibrarianApplicationReviewSerializer(serializers.Serializer):
+    review_notes = serializers.CharField(required=False, allow_blank=True, default="")

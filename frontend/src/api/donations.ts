@@ -32,7 +32,7 @@ function toQueryString(params: Record<string, string | number | undefined>): str
 }
 
 export const donationsApi = {
-  list(params: { status?: string; page?: number; page_size?: number } = {}): Promise<PaginatedResponse<BookDonation>> {
+  list(params: { status?: string; ordering?: string; page?: number; page_size?: number } = {}): Promise<PaginatedResponse<BookDonation>> {
     return apiRequest<PaginatedResponse<BookDonation>>(`/donations/${toQueryString(params)}`);
   },
 

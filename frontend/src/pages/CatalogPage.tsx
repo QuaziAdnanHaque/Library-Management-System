@@ -1,32 +1,79 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { catalogApi } from "../api/catalog";
 import { useAuth } from "../auth/AuthContext";
+import { EmptyState, ErrorState, LoadingState } from "../components/PageState";
 import { Pagination } from "../components/Pagination";
 import { StatusBadge } from "../components/StatusBadge";
 
 const PAGE_SIZE = 12;
 
+const SORT_LABELS: Record<string, string> = {
+  title: "Title (A–Z)",
+  "-title": "Title (Z–A)",
+  "-publication_year": "Newest published",
+  "-available_copies": "Most available",
+  "-created_at": "Recently added",
+};
+
 export function CatalogPage() {
   const { user } = useAuth();
-  const [searchInput, setSearchInput] = useState("");
-  const [appliedSearch, setAppliedSearch] = useState("");
-  const [category, setCategory] = useState("");
-  const [available, setAvailable] = useState("");
-  const [ordering, setOrdering] = useState("title");
-  const [page, setPage] = useState(1);
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const urlSearch = searchParams.get("search") ?? "";
+  const category = searchParams.get("category") ?? "";
+  const available = searchParams.get("available") ?? "";
+  const ordering = searchParams.get("ordering") ?? "title";
+  const page = Math.max(1, Number(searchParams.get("page") ?? "1") || 1);
+
+  const [searchInput, setSearchInput] = useState(urlSearch);
+
+  useEffect(() => {
+    setSearchInput(urlSearch);
+  }, [urlSearch]);
+
+  useEffect(() => {
+    const trimmed = searchInput.trim();
+    if (trimmed === urlSearch) return;
+    const timer = window.setTimeout(() => {
+      const next = new URLSearchParams(searchParams);
+      if (trimmed) next.set("search", trimmed);
+      else next.delete("search");
+      next.delete("page");
+      setSearchParams(next, { replace: true });
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchInput, urlSearch, searchParams, setSearchParams]);
+
+  const updateParam = (key: string, value: string) => {
+    const next = new URLSearchParams(searchParams);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    if (key !== "page") next.delete("page");
+    setSearchParams(next);
+  };
+
+  const handleClearFilters = () => {
+    setSearchInput("");
+    setSearchParams(new URLSearchParams());
+  };
+
+  const handleSearchSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    updateParam("search", searchInput.trim());
+  };
 
   const { data: categories = [] } = useQuery({
     queryKey: ["categories"],
     queryFn: () => catalogApi.listCategories(),
   });
 
-  const { data, isLoading, isError } = useQuery({
-    queryKey: ["books", { search: appliedSearch, category, available, ordering, page }],
+  const { data, isLoading, isError, refetch } = useQuery({
+    queryKey: ["books", { search: urlSearch, category, available, ordering, page }],
     queryFn: () =>
       catalogApi.listBooks({
-        search: appliedSearch,
+        search: urlSearch,
         category,
         available,
         ordering,
@@ -35,31 +82,19 @@ export function CatalogPage() {
       }),
   });
 
-  const handleSearchSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setAppliedSearch(searchInput.trim());
-    setPage(1);
-  };
-
-  const handleClearFilters = () => {
-    setSearchInput("");
-    setAppliedSearch("");
-    setCategory("");
-    setAvailable("");
-    setOrdering("title");
-    setPage(1);
-  };
+  const selectedCategoryName = categories.find((c) => c.slug === category)?.name ?? category;
+  const hasActiveFilters = Boolean(urlSearch || category || available || ordering !== "title");
 
   return (
     <div>
       <div className="page-header">
         <div>
-          <h1>Library Catalog</h1>
+          <h1>Catalog</h1>
           <p className="page-subtitle">Search by title, author, or ISBN, and filter by category or availability.</p>
         </div>
         {(user?.role === "librarian" || user?.role === "admin") && (
-          <Link to="/librarian/catalog" className="btn btn-primary">
-            Manage Catalog
+          <Link to="/librarian/catalog" className="btn btn-secondary">
+            Manage catalog
           </Link>
         )}
       </div>
@@ -83,10 +118,7 @@ export function CatalogPage() {
             id="catalog-category"
             className="select"
             value={category}
-            onChange={(e) => {
-              setCategory(e.target.value);
-              setPage(1);
-            }}
+            onChange={(e) => updateParam("category", e.target.value)}
           >
             <option value="">All categories</option>
             {categories.map((cat) => (
@@ -103,14 +135,11 @@ export function CatalogPage() {
             id="catalog-availability"
             className="select"
             value={available}
-            onChange={(e) => {
-              setAvailable(e.target.value);
-              setPage(1);
-            }}
+            onChange={(e) => updateParam("available", e.target.value)}
           >
             <option value="">All books</option>
             <option value="true">Available now</option>
-            <option value="false">None available</option>
+            <option value="false">Unavailable</option>
           </select>
         </div>
 
@@ -120,10 +149,7 @@ export function CatalogPage() {
             id="catalog-ordering"
             className="select"
             value={ordering}
-            onChange={(e) => {
-              setOrdering(e.target.value);
-              setPage(1);
-            }}
+            onChange={(e) => updateParam("ordering", e.target.value === "title" ? "" : e.target.value)}
           >
             <option value="title">Title (A–Z)</option>
             <option value="-title">Title (Z–A)</option>
@@ -137,27 +163,64 @@ export function CatalogPage() {
           <button type="submit" className="btn btn-primary">
             Search
           </button>
-          <button type="button" className="btn btn-secondary" onClick={handleClearFilters}>
-            Reset
-          </button>
         </div>
       </form>
 
-      {isLoading && <div className="card">Loading catalog…</div>}
-      {isError && (
-        <div className="alert alert-error" role="alert">
-          Unable to load books from the catalog.
+      {hasActiveFilters && (
+        <div className="chips-row" aria-label="Active filters">
+          {urlSearch && (
+            <button
+              type="button"
+              className="filter-chip"
+              onClick={() => {
+                setSearchInput("");
+                updateParam("search", "");
+              }}
+            >
+              Search: {urlSearch} <span aria-hidden="true">×</span>
+            </button>
+          )}
+          {category && (
+            <button type="button" className="filter-chip" onClick={() => updateParam("category", "")}>
+              Category: {selectedCategoryName} <span aria-hidden="true">×</span>
+            </button>
+          )}
+          {available && (
+            <button type="button" className="filter-chip" onClick={() => updateParam("available", "")}>
+              {available === "true" ? "Available now" : "Unavailable"} <span aria-hidden="true">×</span>
+            </button>
+          )}
+          {ordering !== "title" && (
+            <button type="button" className="filter-chip" onClick={() => updateParam("ordering", "")}>
+              Sort: {SORT_LABELS[ordering] ?? ordering} <span aria-hidden="true">×</span>
+            </button>
+          )}
+          <button type="button" className="btn btn-secondary btn-sm" onClick={handleClearFilters}>
+            Clear all
+          </button>
         </div>
       )}
 
-      {data && data.results.length === 0 && (
-        <div className="card empty-state">
-          <h2>No books found</h2>
-          <p>Try adjusting your search terms or clearing active filters.</p>
+      {isLoading && <LoadingState message="Loading catalog…" />}
+      {isError && <ErrorState message="Unable to load books from the catalog." onRetry={() => refetch()} />}
+
+      {!isLoading && !isError && data && data.results.length === 0 && (
+        <div className="card">
+          <EmptyState
+            title="No books match your search"
+            description="Try a shorter search term or remove one of your active filters."
+            action={
+              hasActiveFilters ? (
+                <button type="button" className="btn btn-secondary" onClick={handleClearFilters}>
+                  Clear filters
+                </button>
+              ) : undefined
+            }
+          />
         </div>
       )}
 
-      {data && data.results.length > 0 && (
+      {!isLoading && !isError && data && data.results.length > 0 && (
         <>
           <div className="book-grid">
             {data.results.map((book) => {
@@ -176,7 +239,7 @@ export function CatalogPage() {
                       {book.publication_year ? ` · ${book.publication_year}` : ""}
                     </div>
                     <div className="book-card-footer">
-                      <StatusBadge value={book.is_available ? "available" : "borrowed"} />
+                      <StatusBadge value={book.is_available ? "available" : "unavailable"} />
                       <span className="book-meta">
                         {book.available_copies} of {book.total_copies} available
                       </span>
@@ -191,7 +254,7 @@ export function CatalogPage() {
             page={page}
             pageSize={PAGE_SIZE}
             totalCount={data.count}
-            onPageChange={setPage}
+            onPageChange={(nextPage) => updateParam("page", nextPage > 1 ? String(nextPage) : "")}
           />
         </>
       )}

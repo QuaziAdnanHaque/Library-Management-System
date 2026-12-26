@@ -109,7 +109,7 @@ describe("Authentication UI flow", () => {
     await user.click(screen.getByRole("button", { name: /sign in/i }));
 
     expect(await screen.findByRole("heading", { name: "Welcome, Ada" })).toBeInTheDocument();
-    expect(await screen.findByText("14 days")).toBeInTheDocument();
+    expect(await screen.findByText(/14 days/i)).toBeInTheDocument();
     expect(tokenStorage.getAccessToken()).toBe("acc-1");
     expect(tokenStorage.getRefreshToken()).toBe("ref-1");
 

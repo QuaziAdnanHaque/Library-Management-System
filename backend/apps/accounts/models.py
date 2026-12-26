@@ -98,3 +98,59 @@ class User(AbstractBaseUser, PermissionsMixin):
     @property
     def is_admin_role(self) -> bool:
         return self.role == UserRole.ADMIN
+
+
+class LibrarianApplicationStatus(models.TextChoices):
+    PENDING = "pending", "Pending review"
+    APPROVED = "approved", "Approved"
+    REJECTED = "rejected", "Rejected"
+
+
+class LibrarianApplication(models.Model):
+    """Self-signup request for a librarian account requiring admin approval."""
+
+    email = models.EmailField(db_index=True)
+    first_name = models.CharField(max_length=100)
+    last_name = models.CharField(max_length=100)
+    phone = models.CharField(max_length=30, blank=True)
+    reason = models.TextField(blank=True, help_text="Optional note or staff ID for the administrator.")
+    password_hash = models.CharField(max_length=128)
+    status = models.CharField(
+        max_length=20,
+        choices=LibrarianApplicationStatus.choices,
+        default=LibrarianApplicationStatus.PENDING,
+        db_index=True,
+    )
+    review_notes = models.TextField(blank=True)
+    reviewed_by = models.ForeignKey(
+        User,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="reviewed_librarian_applications",
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    created_user = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="source_librarian_application",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["email"],
+                condition=models.Q(status=LibrarianApplicationStatus.PENDING),
+                name="unique_pending_librarian_app_email",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.email} ({self.status})"
+
+    def get_full_name(self) -> str:
+        return f"{self.first_name} {self.last_name}".strip() or self.email

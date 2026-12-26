@@ -86,9 +86,29 @@ describe("Borrowing, returns, and fines UI flows", () => {
       const url = String(input);
       if (url === "/api/v1/auth/me/") return jsonResponse(memberUser);
       if (url === "/api/v1/books/10/") return jsonResponse(bookDune);
-      if (url === "/api/v1/loans/" && init?.method === "POST") {
+      if (url.startsWith("/api/v1/reservations/")) {
+        return jsonResponse({ count: 0, next: null, previous: null, results: [] });
+      }
+      if (url === "/api/v1/loans/my-status/") {
+        return jsonResponse({
+          active_loans_count: 0,
+          requested_loans_count: 0,
+          max_active_loans: 3,
+          overdue_loans_count: 0,
+          unpaid_fines_total: "0.00",
+          fine_block_limit: "10.00",
+          is_blocked_overdue: false,
+          is_blocked_fines: false,
+          is_limit_reached: false,
+          can_request_more: true,
+        });
+      }
+      if (url.startsWith("/api/v1/loans/") && init?.method === "POST") {
         expect(JSON.parse(String(init.body))).toEqual({ book_id: 10 });
         return jsonResponse({ id: 99, status: "requested" }, 201);
+      }
+      if (url.startsWith("/api/v1/loans/")) {
+        return jsonResponse({ count: 0, next: null, previous: null, results: [] });
       }
       return jsonResponse({}, 404);
     });
@@ -176,6 +196,7 @@ describe("Borrowing, returns, and fines UI flows", () => {
     renderApp("/librarian/fines");
     expect(await screen.findByText("$3.00")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /mark paid/i }));
+    await user.click(await screen.findByRole("button", { name: /confirm payment/i }));
     expect(await screen.findByText(/Fine #5 marked as paid/i)).toBeInTheDocument();
   });
 });

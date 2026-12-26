@@ -44,6 +44,8 @@ class Loan(models.Model):
         related_name="received_loans",
     )
     return_condition = models.CharField(max_length=20, choices=CopyCondition.choices, blank=True)
+    early_return_requested_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    early_return_note = models.TextField(blank=True)
     notes = models.TextField(blank=True)
     rejection_reason = models.TextField(blank=True)
 

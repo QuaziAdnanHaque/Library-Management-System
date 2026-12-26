@@ -1,14 +1,18 @@
 interface StatusBadgeProps {
   value: string;
+  label?: string;
 }
 
 const LABELS: Record<string, string> = {
   available: "Available",
-  on_hold: "On Hold",
+  unavailable: "Unavailable",
+  on_hold: "On hold",
   borrowed: "Borrowed",
   lost: "Lost",
   damaged: "Damaged",
-  requested: "Requested",
+  overdue: "Overdue",
+  blocked: "Blocked",
+  requested: "Pending issue",
   active: "Active",
   returned: "Returned",
   rejected: "Rejected",
@@ -17,10 +21,10 @@ const LABELS: Record<string, string> = {
   paid: "Paid",
   waived: "Waived",
   waiting: "Waiting",
-  ready: "Ready for Pickup",
+  ready: "Ready for pickup",
   fulfilled: "Fulfilled",
   expired: "Expired",
-  pending: "Pending",
+  pending: "Pending review",
   approved: "Approved",
   received: "Received",
   new: "New",
@@ -31,8 +35,8 @@ const LABELS: Record<string, string> = {
   donation: "Donation",
 };
 
-export function StatusBadge({ value }: StatusBadgeProps) {
+export function StatusBadge({ value, label }: StatusBadgeProps) {
   const normalized = value.toLowerCase();
-  const label = LABELS[normalized] ?? value.replace(/_/g, " ");
-  return <span className={`badge badge-status-${normalized}`}>{label}</span>;
+  const text = label ?? LABELS[normalized] ?? value.replace(/_/g, " ");
+  return <span className={`badge badge-status-${normalized}`}>{text}</span>;
 }

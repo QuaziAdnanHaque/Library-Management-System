@@ -184,3 +184,80 @@ class TestBorrowingWorkflow:
         assert reject.status_code == status.HTTP_200_OK
         assert reject.data["status"] == LoanStatus.REJECTED
         assert reject.data["rejection_reason"] == "Copy reserved for event."
+
+    def test_early_return_request_cancel_and_librarian_completion(self, member, member_client, librarian_client):
+        other = MemberFactory(email="early-other@library.test")
+        book = BookFactory()
+        copy = BookCopyFactory(book=book, status=CopyStatus.BORROWED)
+        loan = Loan.objects.create(
+            book=book,
+            copy=copy,
+            member=member,
+            status=LoanStatus.ACTIVE,
+            issued_at=timezone.now() - timedelta(days=2),
+            due_date=timezone.localdate() + timedelta(days=12),
+        )
+
+        # Member requests early return with optional note
+        req_resp = member_client.post(
+            reverse("v1:loan-request-early-return", args=[loan.id]),
+            {"note": "Dropping off tomorrow morning."},
+            format="json",
+        )
+        assert req_resp.status_code == status.HTTP_200_OK
+        assert req_resp.data["early_return_requested_at"] is not None
+        assert req_resp.data["early_return_note"] == "Dropping off tomorrow morning."
+
+        # Duplicate request blocked
+        dup = member_client.post(reverse("v1:loan-request-early-return", args=[loan.id]), {}, format="json")
+        assert dup.status_code == status.HTTP_409_CONFLICT
+        assert dup.data["error"]["code"] == "early_return_already_requested"
+
+        # Librarian sees it in filter and dashboard counts
+        filtered = librarian_client.get(reverse("v1:loan-list"), {"early_return_requested": "true"})
+        assert filtered.data["count"] == 1
+        assert filtered.data["results"][0]["id"] == loan.id
+        dash = librarian_client.get(reverse("v1:dashboard-librarian"))
+        assert dash.data["counts"]["early_return_requests"] == 1
+
+        # Cancel and re-request works
+        cancel_resp = member_client.post(reverse("v1:loan-cancel-early-return", args=[loan.id]))
+        assert cancel_resp.status_code == status.HTTP_200_OK
+        assert cancel_resp.data["early_return_requested_at"] is None
+
+        # Librarian cannot call member early return endpoint; other member gets 404
+        assert librarian_client.post(reverse("v1:loan-request-early-return", args=[loan.id]), {}, format="json").status_code == 403
+        from rest_framework.test import APIClient
+        from rest_framework_simplejwt.tokens import RefreshToken
+
+        other_client = APIClient()
+        other_client.credentials(HTTP_AUTHORIZATION=f"Bearer {RefreshToken.for_user(other).access_token}")
+        assert other_client.post(reverse("v1:loan-request-early-return", args=[loan.id]), {}, format="json").status_code == 404
+
+        # Overdue loan cannot request early return
+        overdue_book = BookFactory()
+        overdue_copy = BookCopyFactory(book=overdue_book, status=CopyStatus.BORROWED)
+        overdue_loan = Loan.objects.create(
+            book=overdue_book,
+            copy=overdue_copy,
+            member=member,
+            status=LoanStatus.ACTIVE,
+            issued_at=timezone.now() - timedelta(days=20),
+            due_date=timezone.localdate() - timedelta(days=3),
+        )
+        bad_overdue = member_client.post(reverse("v1:loan-request-early-return", args=[overdue_loan.id]), {}, format="json")
+        assert bad_overdue.status_code == status.HTTP_400_BAD_REQUEST
+        assert bad_overdue.data["error"]["code"] == "loan_already_overdue"
+
+        # Librarian completes early return with $0 fine
+        member_client.post(reverse("v1:loan-request-early-return", args=[loan.id]), {"note": "Here now"}, format="json")
+        ret = librarian_client.post(
+            reverse("v1:loan-return", args=[loan.id]),
+            {"condition": CopyCondition.GOOD},
+            format="json",
+        )
+        assert ret.status_code == status.HTTP_200_OK
+        assert ret.data["fine"] is None
+        copy.refresh_from_db()
+        assert copy.status == CopyStatus.AVAILABLE
+        assert librarian_client.get(reverse("v1:loan-list"), {"early_return_requested": "true"}).data["count"] == 0

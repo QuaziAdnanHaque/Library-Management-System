@@ -19,7 +19,7 @@ function toQueryString(params: Record<string, string | number | undefined>): str
 }
 
 export const circulationApi = {
-  listLoans(params: { status?: string; overdue?: string; search?: string; page?: number; page_size?: number } = {}): Promise<PaginatedResponse<Loan>> {
+  listLoans(params: { status?: string; overdue?: string; early_return_requested?: string; book?: number; search?: string; ordering?: string; page?: number; page_size?: number } = {}): Promise<PaginatedResponse<Loan>> {
     return apiRequest<PaginatedResponse<Loan>>(`/loans/${toQueryString(params)}`);
   },
 
@@ -47,11 +47,19 @@ export const circulationApi = {
     return apiRequest<Loan>(`/loans/${loanId}/renew/`, { method: "POST" });
   },
 
+  requestEarlyReturn(loanId: number, note = ""): Promise<Loan> {
+    return apiRequest<Loan>(`/loans/${loanId}/request-early-return/`, { method: "POST", body: { note } });
+  },
+
+  cancelEarlyReturn(loanId: number): Promise<Loan> {
+    return apiRequest<Loan>(`/loans/${loanId}/cancel-early-return/`, { method: "POST" });
+  },
+
   returnLoan(loanId: number, payload: { condition: CopyCondition; mark_lost?: boolean; notes?: string }): Promise<{ loan: Loan; fine: Fine | null }> {
     return apiRequest<{ loan: Loan; fine: Fine | null }>(`/loans/${loanId}/return/`, { method: "POST", body: payload });
   },
 
-  listFines(params: { status?: string; page?: number; page_size?: number } = {}): Promise<PaginatedResponse<Fine>> {
+  listFines(params: { status?: string; ordering?: string; page?: number; page_size?: number } = {}): Promise<PaginatedResponse<Fine>> {
     return apiRequest<PaginatedResponse<Fine>>(`/fines/${toQueryString(params)}`);
   },
 

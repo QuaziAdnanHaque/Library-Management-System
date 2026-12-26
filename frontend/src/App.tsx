@@ -6,6 +6,7 @@ import { CatalogPage } from "./pages/CatalogPage";
 import { HomePage } from "./pages/HomePage";
 import { LoginPage } from "./pages/LoginPage";
 import { RegisterPage } from "./pages/RegisterPage";
+import { LibrarianApplicationsPage } from "./pages/admin/LibrarianApplicationsPage";
 import { CirculationPage } from "./pages/librarian/CirculationPage";
 import { DonationsReviewPage } from "./pages/librarian/DonationsReviewPage";
 import { FinesPage } from "./pages/librarian/FinesPage";
@@ -41,6 +42,10 @@ export function App() {
             <Route path="/librarian/reservations" element={<ReservationsQueuePage />} />
             <Route path="/librarian/donations" element={<DonationsReviewPage />} />
             <Route path="/librarian/fines" element={<FinesPage />} />
+          </Route>
+
+          <Route element={<ProtectedRoute allowedRoles={["admin"]} />}>
+            <Route path="/librarian-requests" element={<LibrarianApplicationsPage />} />
           </Route>
         </Route>
       </Route>

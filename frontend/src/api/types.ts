@@ -1,5 +1,25 @@
 export type UserRole = "member" | "librarian" | "admin";
 
+export type LibrarianApplicationStatus = "pending" | "approved" | "rejected";
+
+export interface LibrarianApplication {
+  id: number;
+  email: string;
+  first_name: string;
+  last_name: string;
+  full_name: string;
+  phone: string;
+  reason: string;
+  status: LibrarianApplicationStatus;
+  review_notes: string;
+  reviewed_by: number | null;
+  reviewed_by_name: string | null;
+  reviewed_at: string | null;
+  created_user: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface User {
   id: number;
   email: string;
@@ -130,6 +150,8 @@ export interface Loan {
   received_by: number | null;
   received_by_name: string | null;
   return_condition: string;
+  early_return_requested_at: string | null;
+  early_return_note: string;
   notes: string;
   rejection_reason: string;
   is_overdue: boolean;
@@ -236,6 +258,7 @@ export interface LibrarianDashboard {
     pending_loan_requests: number;
     active_loans: number;
     overdue_loans: number;
+    early_return_requests: number;
     pending_donations: number;
     approved_donations: number;
     ready_holds: number;

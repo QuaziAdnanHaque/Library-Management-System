@@ -55,8 +55,8 @@ function toQueryString(params: Record<string, string | number | undefined>): str
 }
 
 export const catalogApi = {
-  listCategories(): Promise<Category[]> {
-    return apiRequest<Category[]>("/categories/");
+  listCategories(search?: string): Promise<Category[]> {
+    return apiRequest<Category[]>(`/categories/${toQueryString({ search })}`);
   },
 
   createCategory(payload: { name: string; description?: string }): Promise<Category> {

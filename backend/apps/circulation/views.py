@@ -10,6 +10,7 @@ from apps.circulation.filters import FineFilter, LoanFilter
 from apps.circulation.models import Fine, FineStatus, Loan
 from apps.circulation.serializers import (
     BorrowingStatusSerializer,
+    EarlyReturnRequestSerializer,
     FineActionSerializer,
     FineSerializer,
     LoanIssueSerializer,
@@ -51,7 +52,7 @@ class LoanViewSet(
 ):
     serializer_class = LoanSerializer
     filterset_class = LoanFilter
-    ordering_fields = ["requested_at", "issued_at", "due_date", "returned_at"]
+    ordering_fields = ["requested_at", "issued_at", "due_date", "returned_at", "early_return_requested_at"]
     ordering = ["-requested_at", "-id"]
 
     def get_queryset(self):
@@ -69,6 +70,8 @@ class LoanViewSet(
         if self.action in ("issue", "reject", "return_copy"):
             return [IsLibrarianOrAdmin()]
         if self.action == "my_status":
+            return [IsMember()]
+        if self.action in ("request_early_return", "cancel_early_return"):
             return [IsMember()]
         return [IsAuthenticated()]
 
@@ -124,6 +127,30 @@ class LoanViewSet(
     def renew(self, request, pk=None):
         loan_obj = self.get_object()
         loan = services.renew_loan(loan_id=loan_obj.id, actor=request.user)
+        return Response(LoanSerializer(_loan_queryset().get(pk=loan.pk)).data)
+
+    @extend_schema(
+        summary="Request an early return at the front desk",
+        request=EarlyReturnRequestSerializer,
+        responses={200: LoanSerializer},
+    )
+    @action(detail=True, methods=["post"], url_path="request-early-return")
+    def request_early_return(self, request, pk=None):
+        loan_obj = self.get_object()
+        serializer = EarlyReturnRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        loan = services.request_early_return(
+            loan_id=loan_obj.id,
+            actor=request.user,
+            note=serializer.validated_data["note"],
+        )
+        return Response(LoanSerializer(_loan_queryset().get(pk=loan.pk)).data)
+
+    @extend_schema(summary="Cancel an early return request", request=None, responses={200: LoanSerializer})
+    @action(detail=True, methods=["post"], url_path="cancel-early-return")
+    def cancel_early_return(self, request, pk=None):
+        loan_obj = self.get_object()
+        loan = services.cancel_early_return(loan_id=loan_obj.id, actor=request.user)
         return Response(LoanSerializer(_loan_queryset().get(pk=loan.pk)).data)
 
     @extend_schema(

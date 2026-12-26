@@ -13,7 +13,7 @@ function toQueryString(params: Record<string, string | number | undefined>): str
 }
 
 export const reservationsApi = {
-  list(params: { status?: string; book?: number; page?: number; page_size?: number } = {}): Promise<PaginatedResponse<Reservation>> {
+  list(params: { status?: string; book?: number; ordering?: string; page?: number; page_size?: number } = {}): Promise<PaginatedResponse<Reservation>> {
     return apiRequest<PaginatedResponse<Reservation>>(`/reservations/${toQueryString(params)}`);
   },
 

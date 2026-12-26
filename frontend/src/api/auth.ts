@@ -1,5 +1,12 @@
 import { apiRequest } from "./client";
-import type { AuthTokensResponse, PublicLibrarySettings, User } from "./types";
+import type {
+  AuthTokensResponse,
+  LibrarianApplication,
+  LibrarianApplicationStatus,
+  PaginatedResponse,
+  PublicLibrarySettings,
+  User,
+} from "./types";
 
 export interface LoginPayload {
   email: string;
@@ -12,6 +19,10 @@ export interface RegisterPayload {
   first_name: string;
   last_name: string;
   phone?: string;
+}
+
+export interface LibrarianApplicationPayload extends RegisterPayload {
+  reason?: string;
 }
 
 export const authApi = {
@@ -28,6 +39,41 @@ export const authApi = {
       method: "POST",
       body: payload,
       skipAuth: true,
+    });
+  },
+
+  applyLibrarian(payload: LibrarianApplicationPayload): Promise<LibrarianApplication> {
+    return apiRequest<LibrarianApplication>("/auth/librarian-applications/", {
+      method: "POST",
+      body: payload,
+      skipAuth: true,
+    });
+  },
+
+  listLibrarianApplications(params: {
+    status?: LibrarianApplicationStatus;
+    page?: number;
+  } = {}): Promise<PaginatedResponse<LibrarianApplication>> {
+    const query = new URLSearchParams();
+    if (params.status) query.set("status", params.status);
+    if (params.page) query.set("page", String(params.page));
+    const qs = query.toString();
+    return apiRequest<PaginatedResponse<LibrarianApplication>>(
+      `/auth/librarian-applications/${qs ? `?${qs}` : ""}`,
+    );
+  },
+
+  approveLibrarianApplication(id: number, review_notes = ""): Promise<LibrarianApplication> {
+    return apiRequest<LibrarianApplication>(`/auth/librarian-applications/${id}/approve/`, {
+      method: "POST",
+      body: { review_notes },
+    });
+  },
+
+  rejectLibrarianApplication(id: number, review_notes = ""): Promise<LibrarianApplication> {
+    return apiRequest<LibrarianApplication>(`/auth/librarian-applications/${id}/reject/`, {
+      method: "POST",
+      body: { review_notes },
     });
   },
 

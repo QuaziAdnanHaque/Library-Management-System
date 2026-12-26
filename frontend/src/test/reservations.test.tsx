@@ -75,6 +75,23 @@ describe("Reservations UI flows", () => {
       const url = String(input);
       if (url === "/api/v1/auth/me/") return jsonResponse(memberUser);
       if (url === "/api/v1/books/20/") return jsonResponse(unavailableBook);
+      if (url === "/api/v1/loans/my-status/") {
+        return jsonResponse({
+          active_loans_count: 0,
+          requested_loans_count: 0,
+          max_active_loans: 3,
+          overdue_loans_count: 0,
+          unpaid_fines_total: "0.00",
+          fine_block_limit: "10.00",
+          is_blocked_overdue: false,
+          is_blocked_fines: false,
+          is_limit_reached: false,
+          can_request_more: true,
+        });
+      }
+      if (url.startsWith("/api/v1/loans/")) {
+        return jsonResponse({ count: 0, next: null, previous: null, results: [] });
+      }
       if (url.startsWith("/api/v1/reservations/") && init?.method === "POST") {
         expect(JSON.parse(String(init.body))).toEqual({ book_id: 20 });
         return jsonResponse({ id: 7, book: 20, status: "waiting", queue_position: 2 }, 201);

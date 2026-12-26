@@ -339,6 +339,50 @@ def renew_loan(*, loan_id: int, actor: User) -> Loan:
 
 
 @transaction.atomic
+def request_early_return(*, loan_id: int, actor: User, note: str = "") -> Loan:
+    """Record a member's intent to return an active non-overdue book early at the desk."""
+    locked_loan = Loan.objects.select_for_update().filter(pk=loan_id).first()
+    if locked_loan is None:
+        raise DomainError("Loan not found.", code="not_found", status_code=404)
+    if actor.role != UserRole.MEMBER or locked_loan.member_id != actor.id:
+        raise DomainError("You can only request early return for your own loans.", code="permission_denied", status_code=403)
+    if locked_loan.status != LoanStatus.ACTIVE or locked_loan.due_date is None:
+        raise InvalidStateTransitionError("Only active loans can be requested for early return.")
+    if locked_loan.due_date < timezone.localdate():
+        raise DomainError(
+            "This loan is already overdue. Please return the book at the desk.",
+            code="loan_already_overdue",
+            status_code=400,
+        )
+    if locked_loan.early_return_requested_at is not None:
+        raise ConflictError(
+            "You have already requested an early return for this loan.",
+            code="early_return_already_requested",
+        )
+
+    locked_loan.early_return_requested_at = timezone.now()
+    locked_loan.early_return_note = note.strip()
+    locked_loan.save(update_fields=["early_return_requested_at", "early_return_note"])
+    return locked_loan
+
+
+@transaction.atomic
+def cancel_early_return(*, loan_id: int, actor: User) -> Loan:
+    locked_loan = Loan.objects.select_for_update().filter(pk=loan_id).first()
+    if locked_loan is None:
+        raise DomainError("Loan not found.", code="not_found", status_code=404)
+    if actor.role != UserRole.MEMBER or locked_loan.member_id != actor.id:
+        raise DomainError("You can only cancel your own early return request.", code="permission_denied", status_code=403)
+    if locked_loan.status != LoanStatus.ACTIVE or locked_loan.early_return_requested_at is None:
+        raise InvalidStateTransitionError("No active early return request to cancel.")
+
+    locked_loan.early_return_requested_at = None
+    locked_loan.early_return_note = ""
+    locked_loan.save(update_fields=["early_return_requested_at", "early_return_note"])
+    return locked_loan
+
+
+@transaction.atomic
 def return_loan(
     *,
     loan_id: int,
@@ -370,15 +414,29 @@ def return_loan(
     fine: Fine | None = None
     if days_late > 0 and config.fine_per_day > Decimal("0.00"):
         amount = (Decimal(days_late) * config.fine_per_day).quantize(Decimal("0.01"))
-        fine = Fine.objects.create(
-            loan=locked_loan,
-            member_id=locked_loan.member_id,
-            reason=FineReason.OVERDUE,
-            days_overdue=days_late,
-            rate_per_day=config.fine_per_day,
-            amount=amount,
-            status=FineStatus.UNPAID,
+        existing_fine = (
+            Fine.objects.select_for_update()
+            .filter(loan=locked_loan, reason=FineReason.OVERDUE)
+            .first()
         )
+        if existing_fine is None:
+            fine = Fine.objects.create(
+                loan=locked_loan,
+                member_id=locked_loan.member_id,
+                reason=FineReason.OVERDUE,
+                days_overdue=days_late,
+                rate_per_day=config.fine_per_day,
+                amount=amount,
+                status=FineStatus.UNPAID,
+            )
+        elif existing_fine.status == FineStatus.UNPAID:
+            existing_fine.days_overdue = days_late
+            existing_fine.rate_per_day = config.fine_per_day
+            existing_fine.amount = amount
+            existing_fine.save(update_fields=["days_overdue", "rate_per_day", "amount"])
+            fine = existing_fine
+        else:
+            fine = existing_fine
 
     locked_copy.condition = condition
     if mark_lost:
