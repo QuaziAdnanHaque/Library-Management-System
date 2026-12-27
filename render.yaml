@@ -21,7 +21,9 @@ services:
       - key: DJANGO_SECRET_KEY
         generateValue: true
       - key: DJANGO_ALLOWED_HOSTS
-        value: athenaeum-backend-h3qd.onrender.com
+        value: athenaeum-backend-h3qd.onrender.com,library-management-system-ruddy-phi.vercel.app
+      - key: CSRF_TRUSTED_ORIGINS
+        value: https://library-management-system-ruddy-phi.vercel.app,https://athenaeum-backend-h3qd.onrender.com
       - key: NUM_PROXIES
         value: "1"
       - key: POSTGRES_DB
