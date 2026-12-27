@@ -23,12 +23,12 @@ export function App() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
 
-      <Route element={<ProtectedRoute />}>
-        <Route element={<Layout />}>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/catalog" element={<CatalogPage />} />
-          <Route path="/catalog/:id" element={<BookDetailPage />} />
+      <Route element={<Layout />}>
+        <Route path="/" element={<HomePage />} />
+        <Route path="/catalog" element={<CatalogPage />} />
+        <Route path="/catalog/:id" element={<BookDetailPage />} />
 
+        <Route element={<ProtectedRoute />}>
           <Route element={<ProtectedRoute allowedRoles={["member"]} />}>
             <Route path="/my-loans" element={<MyLoansPage />} />
             <Route path="/my-fines" element={<MyFinesPage />} />

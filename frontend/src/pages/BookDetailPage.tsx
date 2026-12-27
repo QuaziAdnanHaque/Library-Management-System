@@ -335,6 +335,18 @@ export function BookDetailPage() {
             {book.available_copies} of {book.total_copies} available · {book.on_hold_copies} on hold · {book.borrowed_copies} borrowed · {book.waiting_count} waiting
           </div>
 
+          {!user && (
+            <div className="detail-primary-action">
+              <span className="field-hint">
+                {book.is_available
+                  ? "Sign in to request to borrow this book."
+                  : `No copies are free right now (${book.waiting_count} waiting). Sign in to join the reservation queue.`}
+              </span>
+              <Link to="/login" className="btn btn-primary">
+                {book.is_available ? "Sign in to borrow" : "Sign in to reserve"}
+              </Link>
+            </div>
+          )}
           {isMember && renderPrimaryMemberAction()}
           {borrowFeedback && (
             <StatusNotice type={borrowFeedback.type} text={borrowFeedback.text} onDismiss={() => setBorrowFeedback(null)} />

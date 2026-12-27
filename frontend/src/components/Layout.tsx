@@ -89,7 +89,7 @@ function NavSections({ onNavigate }: { onNavigate?: () => void }) {
         )}
       </nav>
 
-      {user && (
+      {user ? (
         <div className="sidebar-footer">
           <div className="sidebar-user">
             <span className="user-name">{user.full_name}</span>
@@ -98,6 +98,15 @@ function NavSections({ onNavigate }: { onNavigate?: () => void }) {
           <button type="button" className="btn btn-secondary btn-full" onClick={handleLogout}>
             Sign out
           </button>
+        </div>
+      ) : (
+        <div className="sidebar-footer">
+          <NavLink to="/login" className="btn btn-primary btn-full" onClick={onNavigate}>
+            Sign in
+          </NavLink>
+          <NavLink to="/register" className="btn btn-secondary btn-full" onClick={onNavigate}>
+            Create account
+          </NavLink>
         </div>
       )}
     </div>

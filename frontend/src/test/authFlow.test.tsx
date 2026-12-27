@@ -78,8 +78,8 @@ describe("Authentication UI flow", () => {
     resetRefreshStateForTests();
   });
 
-  it("redirects unauthenticated visitors to login", async () => {
-    renderApp("/");
+  it("shows the public catalog at / and redirects protected routes to login", async () => {
+    renderApp("/my-loans");
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
   });
 
