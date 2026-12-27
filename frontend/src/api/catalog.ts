@@ -56,7 +56,7 @@ function toQueryString(params: Record<string, string | number | undefined>): str
 
 export const catalogApi = {
   listCategories(search?: string): Promise<Category[]> {
-    return apiRequest<Category[]>(`/categories/${toQueryString({ search })}`);
+    return apiRequest<Category[]>(`/categories/${toQueryString({ search })}`, { skipAuth: true });
   },
 
   createCategory(payload: { name: string; description?: string }): Promise<Category> {
@@ -68,7 +68,10 @@ export const catalogApi = {
   },
 
   listAuthors(search?: string): Promise<PaginatedResponse<Author>> {
-    return apiRequest<PaginatedResponse<Author>>(`/authors/${toQueryString({ search, page_size: 100 })}`);
+    return apiRequest<PaginatedResponse<Author>>(
+      `/authors/${toQueryString({ search, page_size: 100 })}`,
+      { skipAuth: true },
+    );
   },
 
   createAuthor(payload: { name: string; bio?: string }): Promise<Author> {
@@ -89,11 +92,12 @@ export const catalogApi = {
         page: params.page,
         page_size: params.page_size,
       })}`,
+      { skipAuth: true },
     );
   },
 
   getBook(id: number): Promise<Book> {
-    return apiRequest<Book>(`/books/${id}/`);
+    return apiRequest<Book>(`/books/${id}/`, { skipAuth: true });
   },
 
   createBook(payload: BookWritePayload): Promise<Book> {
