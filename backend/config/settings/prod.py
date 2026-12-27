@@ -1,3 +1,4 @@
+import importlib.util
 import os
 
 from django.core.exceptions import ImproperlyConfigured
@@ -16,6 +17,21 @@ if not os.environ.get("DJANGO_ALLOWED_HOSTS"):
 
 if not os.environ.get("POSTGRES_PASSWORD"):
     raise ImproperlyConfigured("POSTGRES_PASSWORD must be explicitly set in production.")
+
+if importlib.util.find_spec("whitenoise") is not None:
+    MIDDLEWARE = [
+        MIDDLEWARE[0],
+        "whitenoise.middleware.WhiteNoiseMiddleware",
+        *MIDDLEWARE[1:],
+    ]
+    STORAGES = {
+        "default": {
+            "BACKEND": "django.core.files.storage.FileSystemStorage",
+        },
+        "staticfiles": {
+            "BACKEND": "whitenoise.storage.CompressedStaticFilesStorage",
+        },
+    }
 
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 USE_X_FORWARDED_HOST = True

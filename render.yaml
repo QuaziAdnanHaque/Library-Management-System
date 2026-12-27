@@ -1,0 +1,87 @@
+databases:
+  - name: athenaeum-db
+    databaseName: library_db
+    user: library_user
+    plan: free
+
+services:
+  - type: web
+    name: athenaeum-backend
+    runtime: python
+    rootDir: backend
+    plan: free
+    buildCommand: "./build.sh"
+    startCommand: "gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 2"
+    healthCheckPath: /api/v1/health/
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: DJANGO_SETTINGS_MODULE
+        value: config.settings.prod
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DJANGO_ALLOWED_HOSTS
+        value: athenaeum-backend.onrender.com
+      - key: NUM_PROXIES
+        value: "1"
+      - key: POSTGRES_DB
+        fromDatabase:
+          name: athenaeum-db
+          property: database
+      - key: POSTGRES_USER
+        fromDatabase:
+          name: athenaeum-db
+          property: user
+      - key: POSTGRES_PASSWORD
+        fromDatabase:
+          name: athenaeum-db
+          property: password
+      - key: POSTGRES_HOST
+        fromDatabase:
+          name: athenaeum-db
+          property: host
+      - key: POSTGRES_PORT
+        fromDatabase:
+          name: athenaeum-db
+          property: port
+
+  - type: cron
+    name: athenaeum-expire-reservations
+    runtime: python
+    rootDir: backend
+    plan: starter
+    schedule: "0 * * * *"
+    buildCommand: "pip install -r requirements.txt"
+    startCommand: "python manage.py expire_reservations"
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: DJANGO_SETTINGS_MODULE
+        value: config.settings.prod
+      - key: DJANGO_SECRET_KEY
+        fromService:
+          type: web
+          name: athenaeum-backend
+          envVarKey: DJANGO_SECRET_KEY
+      - key: DJANGO_ALLOWED_HOSTS
+        value: athenaeum-backend.onrender.com
+      - key: POSTGRES_DB
+        fromDatabase:
+          name: athenaeum-db
+          property: database
+      - key: POSTGRES_USER
+        fromDatabase:
+          name: athenaeum-db
+          property: user
+      - key: POSTGRES_PASSWORD
+        fromDatabase:
+          name: athenaeum-db
+          property: password
+      - key: POSTGRES_HOST
+        fromDatabase:
+          name: athenaeum-db
+          property: host
+      - key: POSTGRES_PORT
+        fromDatabase:
+          name: athenaeum-db
+          property: port
