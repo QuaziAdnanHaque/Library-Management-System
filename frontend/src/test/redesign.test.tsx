@@ -361,38 +361,54 @@ describe("Frontend redesign behaviors", () => {
     expect(await screen.findByText(/Early return requested for "Dune"/i)).toBeInTheDocument();
   });
 
-  it("submits a librarian self-signup application without storing auth tokens", async () => {
+  it("registers a librarian account directly and stores auth tokens", async () => {
     tokenStorage.clear();
     const user = userEvent.setup();
     let capturedEmail = "";
-    let capturedReason = "";
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = String(input);
-      if (url === "/api/v1/auth/librarian-applications/" && init?.method === "POST") {
-        const body = JSON.parse(String(init.body)) as { email: string; reason: string };
+      if (url === "/api/v1/auth/register-librarian/" && init?.method === "POST") {
+        const body = JSON.parse(String(init.body)) as { email: string };
         capturedEmail = body.email;
-        capturedReason = body.reason;
         return jsonResponse(
           {
-            id: 42,
-            email: "clara@athenaeum.local",
-            first_name: "Clara",
-            last_name: "Barton",
-            full_name: "Clara Barton",
-            phone: "",
-            reason: "5 years cataloguing",
-            status: "pending",
-            review_notes: "",
-            reviewed_by: null,
-            reviewed_by_name: null,
-            reviewed_at: null,
-            created_user: null,
-            created_at: "2026-12-27T00:00:00Z",
-            updated_at: "2026-12-27T00:00:00Z",
+            access: "lib-access",
+            refresh: "lib-refresh",
+            user: {
+              ...librarianUser,
+              email: "clara@athenaeum.local",
+              first_name: "Clara",
+              last_name: "Barton",
+              full_name: "Clara Barton",
+            },
           },
           201,
         );
+      }
+      if (url === "/api/v1/dashboard/librarian/") {
+        return jsonResponse({
+          counts: {
+            pending_loan_requests: 0,
+            active_loans: 0,
+            overdue_loans: 0,
+            early_return_requests: 0,
+            pending_donations: 0,
+            approved_donations: 0,
+            ready_holds: 0,
+            waiting_reservations: 0,
+            unpaid_fines_count: 0,
+            unpaid_fines_total: "0.00",
+            available_copies: 0,
+            on_hold_copies: 0,
+            damaged_or_lost_copies: 0,
+          },
+          pending_loan_requests: [],
+          overdue_loans: [],
+          pending_donations: [],
+          approved_donations: [],
+          expiring_holds: [],
+        });
       }
       return jsonResponse({}, 404);
     });
@@ -402,16 +418,13 @@ describe("Frontend redesign behaviors", () => {
     await user.type(screen.getByLabelText(/first name/i), "Clara");
     await user.type(screen.getByLabelText(/last name/i), "Barton");
     await user.type(screen.getByLabelText(/email address/i), "clara@athenaeum.local");
-    await user.type(screen.getByLabelText(/staff note or reason/i), "5 years cataloguing");
     await user.type(screen.getByLabelText(/password/i), "StrongPassword!2026");
-    await user.click(screen.getByRole("button", { name: /submit librarian application/i }));
+    await user.click(screen.getByRole("button", { name: /create librarian account/i }));
 
-    expect(
-      await screen.findByText(/Application submitted for clara@athenaeum\.local/i),
-    ).toBeInTheDocument();
-    expect(capturedEmail).toBe("clara@athenaeum.local");
-    expect(capturedReason).toBe("5 years cataloguing");
-    expect(tokenStorage.getAccessToken()).toBeNull();
-    expect(tokenStorage.getRefreshToken()).toBeNull();
+    await waitFor(() => {
+      expect(capturedEmail).toBe("clara@athenaeum.local");
+    });
+    expect(tokenStorage.getAccessToken()).toBe("lib-access");
+    expect(tokenStorage.getRefreshToken()).toBe("lib-refresh");
   });
 });

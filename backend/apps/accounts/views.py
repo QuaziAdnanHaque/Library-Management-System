@@ -22,6 +22,7 @@ from apps.accounts.serializers import (
 from apps.accounts.services import (
     approve_librarian_application,
     logout_refresh_token,
+    register_librarian,
     register_member,
     reject_librarian_application,
     submit_librarian_application,
@@ -44,6 +45,31 @@ class RegisterView(APIView):
         serializer = RegisterSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user, tokens = register_member(**serializer.validated_data)
+        return Response(
+            {
+                "access": tokens["access"],
+                "refresh": tokens["refresh"],
+                "user": UserSerializer(user).data,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class RegisterLibrarianView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "register"
+
+    @extend_schema(
+        summary="Register a new librarian account immediately",
+        request=RegisterSerializer,
+        responses={201: RegisterResponseSerializer},
+    )
+    def post(self, request):
+        serializer = RegisterSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user, tokens = register_librarian(**serializer.validated_data)
         return Response(
             {
                 "access": tokens["access"],
