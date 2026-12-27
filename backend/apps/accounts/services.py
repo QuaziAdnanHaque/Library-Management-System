@@ -55,39 +55,6 @@ def register_member(
     return user, tokens
 
 
-@transaction.atomic
-def register_librarian(
-    *,
-    email: str,
-    password: str,
-    first_name: str,
-    last_name: str,
-    phone: str = "",
-) -> tuple[User, dict[str, str]]:
-    """Self-register a new librarian account immediately without admin approval."""
-    normalized_email = User.objects.normalize_email(email).lower()
-    if User.objects.filter(email=normalized_email).exists():
-        raise DomainError(
-            "An account with this email already exists.",
-            code="email_already_exists",
-            status_code=400,
-            details={"email": ["An account with this email already exists."]},
-        )
-
-    user = User.objects.create_user(
-        email=normalized_email,
-        password=password,
-        first_name=first_name.strip(),
-        last_name=last_name.strip(),
-        phone=phone.strip(),
-        role=UserRole.LIBRARIAN,
-        is_staff=False,
-        is_superuser=False,
-    )
-    tokens = build_token_pair(user)
-    return user, tokens
-
-
 def logout_refresh_token(raw_refresh_token: str) -> None:
     """Blacklist the supplied refresh token."""
     try:

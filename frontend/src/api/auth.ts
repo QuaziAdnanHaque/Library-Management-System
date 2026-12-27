@@ -42,14 +42,6 @@ export const authApi = {
     });
   },
 
-  registerLibrarian(payload: RegisterPayload): Promise<AuthTokensResponse> {
-    return apiRequest<AuthTokensResponse>("/auth/register-librarian/", {
-      method: "POST",
-      body: payload,
-      skipAuth: true,
-    });
-  },
-
   applyLibrarian(payload: LibrarianApplicationPayload): Promise<LibrarianApplication> {
     return apiRequest<LibrarianApplication>("/auth/librarian-applications/", {
       method: "POST",

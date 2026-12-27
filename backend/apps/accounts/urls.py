@@ -7,7 +7,6 @@ from apps.accounts.views import (
     LogoutView,
     MeView,
     RefreshView,
-    RegisterLibrarianView,
     RegisterView,
 )
 
@@ -16,7 +15,6 @@ router.register("librarian-applications", LibrarianApplicationViewSet, basename=
 
 urlpatterns = [
     path("register/", RegisterView.as_view(), name="auth-register"),
-    path("register-librarian/", RegisterLibrarianView.as_view(), name="auth-register-librarian"),
     path("login/", LoginView.as_view(), name="auth-login"),
     path("refresh/", RefreshView.as_view(), name="auth-refresh"),
     path("logout/", LogoutView.as_view(), name="auth-logout"),
